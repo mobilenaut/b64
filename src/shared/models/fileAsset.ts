@@ -31,6 +31,7 @@ const VIDEO_EXTENSIONS = new Set([
   'mkv',
   '3gp',
 ]);
+const SIZE_UNITS = ['B', 'KB', 'MB', 'GB'] as const;
 
 export const getFileExtension = (fileName: string): string => {
   const trimmed = fileName.trim();
@@ -81,12 +82,11 @@ export const formatFileSize = (sizeBytes: number): string => {
   if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
     return '0 B';
   }
-  const units = ['B', 'KB', 'MB', 'GB'] as const;
   const exponent = Math.min(
     Math.floor(Math.log(sizeBytes) / Math.log(1024)),
-    units.length - 1,
+    SIZE_UNITS.length - 1,
   );
   const value = sizeBytes / 1024 ** exponent;
   const formatted = exponent === 0 ? `${Math.round(value)}` : value.toFixed(1);
-  return `${formatted} ${units[exponent]}`;
+  return `${formatted} ${SIZE_UNITS[exponent]}`;
 };

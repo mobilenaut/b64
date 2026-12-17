@@ -60,6 +60,23 @@ export const createMetadataChecklist = (
   };
 };
 
+export const completeMetadataChecklist = (
+  category: FileCategory,
+): MetadataChecklistState => {
+  const labels = getLabelsForCategory(category);
+  const steps: MetadataChecklistStep[] = labels.map((label, index) => ({
+    id: `${category}-step-${index + 1}`,
+    label,
+    status: 'completed',
+  }));
+
+  return {
+    category,
+    steps,
+    isComplete: true,
+  };
+};
+
 export const advanceMetadataChecklist = (
   state: MetadataChecklistState,
 ): MetadataChecklistState => {
@@ -74,11 +91,7 @@ export const advanceMetadataChecklist = (
       : state.steps.findIndex(step => step.status === 'pending');
 
   if (targetIndex === -1) {
-    return {
-      ...state,
-      steps: state.steps.map(step => ({ ...step, status: 'completed' })),
-      isComplete: true,
-    };
+    return completeMetadataChecklist(state.category);
   }
 
   const nextSteps = state.steps.map((step, index) => {

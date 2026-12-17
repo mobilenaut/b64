@@ -6,6 +6,7 @@ import {
 } from '../fileAsset';
 import {
   advanceMetadataChecklist,
+  completeMetadataChecklist,
   createMetadataChecklist,
   resetMetadataChecklist,
 } from '../metadataChecklistModel';
@@ -16,6 +17,7 @@ describe('FileAsset helpers', () => {
     expect(getFileExtension('archive.tar.gz')).toBe('gz');
     expect(getFileExtension('README')).toBe('');
     expect(getFileExtension('.gitignore')).toBe('');
+    expect(getFileExtension('photo.')).toBe('');
   });
 
   it('detects photo, video, and document categories from MIME type or extension', () => {
@@ -36,6 +38,7 @@ describe('FileAsset helpers', () => {
 
   it('formats byte sizes cleanly', () => {
     expect(formatFileSize(0)).toBe('0 B');
+    expect(formatFileSize(-10)).toBe('0 B');
     expect(formatFileSize(512)).toBe('512 B');
     expect(formatFileSize(1536)).toBe('1.5 KB');
     expect(formatFileSize(2 * 1024 * 1024)).toBe('2.0 MB');
@@ -73,14 +76,14 @@ describe('MetadataChecklistModel', () => {
     expect(afterComplete).toEqual(checklist);
   });
 
-  it('resets a completed checklist back to its initial state', () => {
-    let checklist = createMetadataChecklist('photo');
-    checklist = advanceMetadataChecklist(checklist);
-    checklist = advanceMetadataChecklist(checklist);
-    checklist = advanceMetadataChecklist(checklist);
-    expect(checklist.isComplete).toBe(true);
+  it('supports completing all steps at once and resetting back to initial state', () => {
+    const completed = completeMetadataChecklist('photo');
+    expect(completed.isComplete).toBe(true);
+    expect(completed.steps.every(step => step.status === 'completed')).toBe(
+      true,
+    );
 
-    const reset = resetMetadataChecklist(checklist);
+    const reset = resetMetadataChecklist(completed);
     expect(reset.isComplete).toBe(false);
     expect(reset.steps[0].status).toBe('active');
     expect(reset.steps[1].status).toBe('pending');
