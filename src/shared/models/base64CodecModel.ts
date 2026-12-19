@@ -12,6 +12,10 @@ import {
   normalizeBase64Input,
   type Base64DecodeResult,
 } from '../services/base64Service';
+import {
+  decodeBase64ToBytes,
+  encodeBytesToBase64,
+} from '../services/binaryBase64Service';
 
 export interface Base64AssetSummary {
   fileName: string;
@@ -20,7 +24,16 @@ export interface Base64AssetSummary {
   mimeType: string;
   category: FileCategory;
   encodedLength: number;
+  scrubSupported: boolean;
 }
+
+export interface CodecDecodeOptions {
+  trimWhitespace?: boolean;
+}
+
+export type BinaryDecodeResult =
+  | { ok: true; bytes: Uint8Array }
+  | { ok: false; error: string };
 
 const EXTENSION_TO_MIME = new Map<string, string>([
   ['jpg', 'image/jpeg'],
@@ -48,34 +61,82 @@ export const inferMimeTypeFromFileName = (
   return EXTENSION_TO_MIME.get(ext) ?? fallbackMimeType;
 };
 
-export const encodeAssetTextToBase64 = (
+export const isMetadataScrubSupported = (
+  mimeType: string,
+  extension: string,
+): boolean => {
+  const normalizedMime = mimeType.trim().toLowerCase();
+  const normalizedExt = extension.trim().toLowerCase();
+  return (
+    normalizedMime === 'image/jpeg' ||
+    normalizedMime === 'image/jpg' ||
+    normalizedExt === 'jpg' ||
+    normalizedExt === 'jpeg'
+  );
+};
+
+const buildAssetSummary = (
   asset: Pick<FileAsset, 'name' | 'mimeType'>,
-  text: string,
-): { encoded: string; summary: Base64AssetSummary } => {
-  const encoded = encodeUtf8ToBase64(text);
+  encodedLength: number,
+): Base64AssetSummary => {
   const extension = getFileExtension(asset.name);
   const mimeType =
     asset.mimeType.trim() || inferMimeTypeFromFileName(asset.name);
   const category = detectFileCategory(asset.name, mimeType);
 
   return {
+    fileName: asset.name,
+    cleanFileName: buildCleanFileName(asset.name),
+    extension,
+    mimeType,
+    category,
+    encodedLength,
+    scrubSupported: isMetadataScrubSupported(mimeType, extension),
+  };
+};
+
+export const encodeAssetTextToBase64 = (
+  asset: Pick<FileAsset, 'name' | 'mimeType'>,
+  text: string,
+): { encoded: string; summary: Base64AssetSummary } => {
+  const encoded = encodeUtf8ToBase64(text);
+  return {
     encoded,
-    summary: {
-      fileName: asset.name,
-      cleanFileName: buildCleanFileName(asset.name),
-      extension,
-      mimeType,
-      category,
-      encodedLength: encoded.length,
-    },
+    summary: buildAssetSummary(asset, encoded.length),
+  };
+};
+
+export const encodeAssetBytesToBase64 = (
+  asset: Pick<FileAsset, 'name' | 'mimeType'>,
+  bytes: Uint8Array,
+): { encoded: string; summary: Base64AssetSummary } => {
+  const encoded = encodeBytesToBase64(bytes);
+  return {
+    encoded,
+    summary: buildAssetSummary(asset, encoded.length),
   };
 };
 
 export const validateAndDecodeBase64 = (
   input: string,
+  options: CodecDecodeOptions = {},
 ): Base64DecodeResult & { normalized: string; isFormatValid: boolean } => {
-  const normalized = normalizeBase64Input(input);
-  const isFormatValid = isValidBase64(normalized);
+  const trimWhitespace = options.trimWhitespace !== false;
+  const normalized = trimWhitespace ? normalizeBase64Input(input) : input;
+  const hasWhitespace = /\s/.test(normalized);
+  const isFormatValid =
+    (trimWhitespace || !hasWhitespace) && isValidBase64(normalized);
+
+  if (!trimWhitespace && hasWhitespace) {
+    return {
+      valid: false,
+      decodedText: '',
+      error: 'Base64 input contains whitespace while trimming is disabled.',
+      normalized,
+      isFormatValid: false,
+    };
+  }
+
   const decoded = decodeBase64ToUtf8(normalized);
 
   return {
@@ -83,4 +144,24 @@ export const validateAndDecodeBase64 = (
     normalized,
     isFormatValid,
   };
+};
+
+export const decodeBase64ToAssetBytes = (
+  input: string,
+  options: CodecDecodeOptions = {},
+): BinaryDecodeResult => {
+  try {
+    return {
+      ok: true,
+      bytes: decodeBase64ToBytes(input, options),
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Unable to decode Base64 payload.',
+    };
+  }
 };
