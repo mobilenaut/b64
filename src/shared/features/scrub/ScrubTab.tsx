@@ -21,6 +21,12 @@ export interface MetadataSegmentOption {
   enabled: boolean;
 }
 
+export interface ScrubQueueFile {
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
 const DEFAULT_SEGMENTS: MetadataSegmentOption[] = [
   {
     id: 'exif',
@@ -49,56 +55,124 @@ const DEFAULT_SEGMENTS: MetadataSegmentOption[] = [
 ];
 
 interface ScrubTabProps {
-  onPickLocalFile?: () => Promise<{
-    name: string;
-    mimeType: string;
-    sizeBytes: number;
-  } | null>;
+  queue?: ScrubQueueFile[];
+  onQueueChange?: (nextQueue: ScrubQueueFile[]) => void;
+  onPickLocalFile?: () => Promise<ScrubQueueFile | null>;
+  onPickLocalFiles?: () => Promise<ScrubQueueFile[]>;
   onSaveClean?: (fileName: string, enabledIds: string[]) => void;
+  onSaveCleanBatch?: (files: ScrubQueueFile[], enabledIds: string[]) => void;
   onCopyBase64?: (fileName: string) => void;
   onShareClean?: (fileName: string) => void;
 }
 
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
 export function ScrubTab({
+  queue: controlledQueue,
+  onQueueChange,
   onPickLocalFile,
+  onPickLocalFiles,
   onSaveClean,
+  onSaveCleanBatch,
   onCopyBase64,
   onShareClean,
-}: ScrubTabProps) {
-  const [fileName, setFileName] = useState<string>('IMG_20261220_01.JPG');
-  const [mimeType, setMimeType] = useState<string>('image/jpeg');
-  const [sizeBytes, setSizeBytes] = useState<number>(2_410_000);
+}: ScrubTabProps): React.ReactElement {
+  const [internalQueue, setInternalQueue] = useState<ScrubQueueFile[]>([]);
   const [segments, setSegments] =
     useState<MetadataSegmentOption[]>(DEFAULT_SEGMENTS);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const extension = useMemo(() => getFileExtension(fileName), [fileName]);
-  const category = useMemo(
-    () => detectFileCategory(fileName, mimeType),
-    [fileName, mimeType],
-  );
-  const scrubSupported = useMemo(
-    () => isMetadataScrubSupported(mimeType, extension),
-    [mimeType, extension],
-  );
-  const cleanFileName = useMemo(() => buildCleanFileName(fileName), [fileName]);
+  const queue = controlledQueue ?? internalQueue;
+  const updateQueue = (nextQueue: ScrubQueueFile[]) => {
+    if (onQueueChange) {
+      onQueueChange(nextQueue);
+    } else {
+      setInternalQueue(nextQueue);
+    }
+  };
 
   const enabledIds = useMemo(
     () => segments.filter(s => s.enabled).map(s => s.id),
     [segments],
   );
 
+  const enrichedQueue = useMemo(
+    () =>
+      queue.map((file, index) => {
+        const extension = getFileExtension(file.name);
+        const category = detectFileCategory(file.name, file.mimeType);
+        const scrubSupported = isMetadataScrubSupported(
+          file.mimeType,
+          extension,
+        );
+        const cleanFileName = buildCleanFileName(file.name);
+        return {
+          key: `${file.name}_${file.sizeBytes}_${index}`,
+          file,
+          category,
+          scrubSupported,
+          cleanFileName,
+        };
+      }),
+    [queue],
+  );
+
+  const totalBytes = useMemo(
+    () => queue.reduce((sum, item) => sum + item.sizeBytes, 0),
+    [queue],
+  );
+
+  const jpegCount = useMemo(
+    () => enrichedQueue.filter(item => item.scrubSupported).length,
+    [enrichedQueue],
+  );
+
+  const hasFiles = queue.length > 0;
+  const hasJpeg = jpegCount > 0;
+  const primaryItem = enrichedQueue[0] ?? null;
+
   const handlePick = async () => {
     setStatusMessage(null);
-    if (!onPickLocalFile) {
-      setStatusMessage('Local picker not wired yet — using sample JPEG.');
+    if (onPickLocalFiles) {
+      const picked = await onPickLocalFiles();
+      if (picked.length === 0) {
+        return;
+      }
+      updateQueue(picked);
+      setStatusMessage(
+        `Loaded ${picked.length} ${
+          picked.length === 1 ? 'file' : 'files'
+        } (${formatSize(picked.reduce((s, f) => s + f.sizeBytes, 0))}).`,
+      );
       return;
     }
-    const picked = await onPickLocalFile();
-    if (!picked) return;
-    setFileName(picked.name);
-    setMimeType(picked.mimeType || 'application/octet-stream');
-    setSizeBytes(picked.sizeBytes);
+
+    if (onPickLocalFile) {
+      const picked = await onPickLocalFile();
+      if (!picked) {
+        return;
+      }
+      updateQueue([picked]);
+      setStatusMessage(`Loaded ${picked.name}.`);
+      return;
+    }
+
+    setStatusMessage('Local file picker adapter is not configured.');
+  };
+
+  const handleRemoveAt = (index: number) => {
+    updateQueue(queue.filter((_, idx) => idx !== index));
+    setStatusMessage(null);
+  };
+
+  const handleClearQueue = () => {
+    updateQueue([]);
+    setStatusMessage('Cleared selected files.');
   };
 
   const toggleSegment = (id: string) => {
@@ -109,37 +183,110 @@ export function ScrubTab({
     );
   };
 
+  const handleSaveAll = () => {
+    if (!hasFiles) {
+      return;
+    }
+    if (onSaveCleanBatch) {
+      onSaveCleanBatch(queue, enabledIds);
+    } else if (onSaveClean && primaryItem) {
+      for (const item of enrichedQueue) {
+        onSaveClean(item.cleanFileName, enabledIds);
+      }
+    }
+    setStatusMessage(
+      `Queued ${queue.length} clean ${
+        queue.length === 1 ? 'file' : 'files'
+      } for session export.`,
+    );
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      {/* Source Picker Card */}
+      {/* Source Picker & Queue Card */}
       <View style={styles.card}>
         <View style={styles.rowBetween}>
-          <Text style={styles.sectionTitle}>Source Asset</Text>
-          <View
-            style={[
-              styles.badge,
-              scrubSupported ? styles.badgeSupported : styles.badgePassthrough,
-            ]}
-          >
-            <Text style={styles.badgeText}>
-              {scrubSupported ? 'JPEG EXIF strip' : 'Passthrough only'}
-            </Text>
-          </View>
+          <Text style={styles.sectionTitle}>Source Assets</Text>
+          {hasFiles ? (
+            <View
+              style={[
+                styles.badge,
+                hasJpeg ? styles.badgeSupported : styles.badgePassthrough,
+              ]}
+            >
+              <Text style={styles.badgeText}>
+                {hasJpeg ? `${jpegCount} JPEG EXIF strip` : 'Passthrough only'}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
-        <Text style={styles.fileName}>{fileName}</Text>
-        <Text style={styles.meta}>
-          {category} • {mimeType || 'unknown'} • {(sizeBytes / 1024).toFixed(1)}{' '}
-          KB
-        </Text>
+        {!hasFiles ? (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyTitle}>No files selected</Text>
+            <Text style={styles.emptyCopy}>
+              Pick one or more images to strip EXIF, XMP, IPTC, or vendor
+              APP2–APP15 markers locally.
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View style={styles.rowBetween}>
+              <Text style={styles.meta}>
+                {queue.length} {queue.length === 1 ? 'file' : 'files'} •{' '}
+                {formatSize(totalBytes)} total
+              </Text>
+              <Pressable
+                onPress={handleClearQueue}
+                accessibilityRole="button"
+                accessibilityLabel="Clear selected files"
+                style={styles.inlineClearBtn}
+              >
+                <Text style={styles.inlineClearText}>Clear</Text>
+              </Pressable>
+            </View>
+
+            <ScrollView
+              style={styles.queueList}
+              contentContainerStyle={styles.queueListContent}
+              nestedScrollEnabled
+            >
+              {enrichedQueue.map((item, idx) => (
+                <View key={item.key} style={styles.queueRow}>
+                  <View style={styles.queueCopy}>
+                    <Text style={styles.queueName} numberOfLines={1}>
+                      {item.file.name}
+                    </Text>
+                    <Text style={styles.queueMeta} numberOfLines={1}>
+                      {item.category} • {formatSize(item.file.sizeBytes)} •{' '}
+                      {item.scrubSupported ? 'EXIF strip' : 'Passthrough'}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => handleRemoveAt(idx)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${item.file.name}`}
+                    style={styles.removeChip}
+                  >
+                    <Text style={styles.removeChipText}>Remove</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          </>
+        )}
 
         <Pressable
           onPress={() => {
             void handlePick();
           }}
+          accessibilityRole="button"
+          accessibilityLabel="Pick local files"
           style={styles.primaryBtn}
         >
-          <Text style={styles.primaryBtnText}>Pick Local File</Text>
+          <Text style={styles.primaryBtnText}>
+            {hasFiles ? 'Replace Selection' : 'Pick Local Files'}
+          </Text>
         </Pressable>
       </View>
 
@@ -154,7 +301,7 @@ export function ScrubTab({
             </View>
             <Switch
               value={seg.enabled}
-              disabled={!scrubSupported}
+              disabled={!hasJpeg}
               onValueChange={() => toggleSegment(seg.id)}
             />
           </View>
@@ -164,37 +311,68 @@ export function ScrubTab({
       {/* Output Summary & Actions */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Clean Output</Text>
-        <Text style={styles.cleanName}>{cleanFileName}</Text>
+        <Text style={styles.cleanName}>
+          {hasFiles
+            ? queue.length === 1 && primaryItem
+              ? primaryItem.cleanFileName
+              : `${queue.length} clean files queued for export`
+            : 'Select files above to preview output'}
+        </Text>
 
         {statusMessage ? (
-          <Text style={styles.status}>{statusMessage}</Text>
+          <Text style={styles.status} accessibilityLiveRegion="polite">
+            {statusMessage}
+          </Text>
         ) : null}
 
         <View style={styles.actionRow}>
           <Pressable
-            onPress={() => {
-              onSaveClean?.(cleanFileName, enabledIds);
-              setStatusMessage(`Queued ${cleanFileName} for session export.`);
-            }}
-            style={styles.actionBtn}
+            onPress={handleSaveAll}
+            disabled={!hasFiles}
+            accessibilityRole="button"
+            accessibilityLabel="Scrub and save clean files"
+            accessibilityState={{ disabled: !hasFiles }}
+            style={[styles.primaryActionBtn, !hasFiles && styles.disabledBtn]}
           >
-            <Text style={styles.actionText}>Save Clean</Text>
+            <Text style={styles.primaryActionText}>
+              {queue.length > 1
+                ? `Scrub & Save All (${queue.length})`
+                : 'Save Clean'}
+            </Text>
           </Pressable>
+
           <Pressable
             onPress={() => {
-              onCopyBase64?.(cleanFileName);
-              setStatusMessage('Copied clean asset Base64.');
+              if (!primaryItem) {
+                return;
+              }
+              onCopyBase64?.(primaryItem.cleanFileName);
+              setStatusMessage(
+                `Copied Base64 for ${primaryItem.cleanFileName}.`,
+              );
             }}
-            style={styles.actionBtn}
+            disabled={!hasFiles}
+            accessibilityRole="button"
+            accessibilityLabel="Copy Base64"
+            accessibilityState={{ disabled: !hasFiles }}
+            style={[styles.actionBtn, !hasFiles && styles.disabledBtn]}
           >
             <Text style={styles.actionText}>Copy B64</Text>
           </Pressable>
+
           <Pressable
             onPress={() => {
-              onShareClean?.(cleanFileName);
-              setStatusMessage(`Ready to share ${cleanFileName}.`);
+              if (!primaryItem) {
+                return;
+              }
+              onShareClean?.(primaryItem.cleanFileName);
+              setStatusMessage(`Ready to share ${primaryItem.cleanFileName}.`);
             }}
-            style={styles.actionBtn}
+            disabled={!hasFiles}
+            accessibilityRole="button"
+            accessibilityLabel="Share clean file"
+            accessibilityState={{ disabled: !hasFiles }}
+            style={[styles.actionBtn, !hasFiles && styles.disabledBtn]}
           >
             <Text style={styles.actionText}>Share</Text>
           </Pressable>
@@ -245,14 +423,82 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1E1C18',
   },
-  fileName: {
-    fontSize: 16,
+  emptyBox: {
+    backgroundColor: '#F6F2E9',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#DFD8CA',
+    padding: 14,
+    gap: 4,
+  },
+  emptyTitle: {
+    fontSize: 14,
     fontWeight: '700',
     color: '#1E1C18',
+  },
+  emptyCopy: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#5C574F',
   },
   meta: {
     fontSize: 13,
     color: '#5C574F',
+  },
+  inlineClearBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#E5E1D8',
+  },
+  inlineClearText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#8C2D2D',
+  },
+  queueList: {
+    maxHeight: 220,
+    overflow: 'hidden',
+  },
+  queueListContent: {
+    gap: 8,
+    paddingBottom: 2,
+  },
+  queueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: '#F6F2E9',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#DFD8CA',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  queueCopy: {
+    flex: 1,
+  },
+  queueName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1E1C18',
+  },
+  queueMeta: {
+    fontSize: 12,
+    color: '#5C574F',
+    marginTop: 2,
+  },
+  removeChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#E5E1D8',
+  },
+  removeChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#8C2D2D',
   },
   primaryBtn: {
     minHeight: 46,
@@ -300,11 +546,25 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginTop: 4,
   },
+  primaryActionBtn: {
+    flexGrow: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    backgroundColor: '#1E6F43',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  primaryActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
   actionBtn: {
-    flex: 1,
     minHeight: 44,
     borderRadius: 10,
     backgroundColor: '#F6F2E9',
@@ -312,11 +572,14 @@ const styles = StyleSheet.create({
     borderColor: '#C8C2B6',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
   },
   actionText: {
     fontSize: 13,
     fontWeight: '700',
     color: '#1E1C18',
+  },
+  disabledBtn: {
+    opacity: 0.45,
   },
 });

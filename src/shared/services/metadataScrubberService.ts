@@ -18,16 +18,32 @@ export interface ScrubbedFileResult {
   checklist: MetadataChecklistState;
 }
 
+export interface JpegStripOptions {
+  /** Strip APP1 (EXIF / GPS / XMP). Defaults to true. */
+  stripApp1?: boolean;
+  /** Strip APP13 (IPTC). Defaults to true. */
+  stripApp13?: boolean;
+  /** Strip vendor/other APP segments (APP2–APP12, APP14–APP15). Defaults to false. */
+  stripVendorAppSegments?: boolean;
+}
+
 const isJpegBytes = (bytes: Uint8Array): boolean =>
   bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8;
 
 const isStandaloneJpegMarker = (marker: number): boolean =>
   marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7);
 
-export const stripJpegMetadataSegments = (bytes: Uint8Array): Uint8Array => {
+export const stripJpegMetadataSegments = (
+  bytes: Uint8Array,
+  options: JpegStripOptions = {},
+): Uint8Array => {
   if (!isJpegBytes(bytes)) {
     return new Uint8Array(bytes);
   }
+
+  const stripApp1 = options.stripApp1 ?? true;
+  const stripApp13 = options.stripApp13 ?? true;
+  const stripVendorAppSegments = options.stripVendorAppSegments ?? false;
 
   const chunks: Uint8Array[] = [bytes.subarray(0, 2)];
   let offset = 2;
@@ -67,7 +83,18 @@ export const stripJpegMetadataSegments = (bytes: Uint8Array): Uint8Array => {
     const totalSegmentEnd = offset + 2 + segmentLength;
     const isAppSegment = marker >= 0xe1 && marker <= 0xef;
 
+    let shouldStrip = false;
     if (isAppSegment) {
+      if (marker === 0xe1) {
+        shouldStrip = stripApp1;
+      } else if (marker === 0xed) {
+        shouldStrip = stripApp13;
+      } else {
+        shouldStrip = stripVendorAppSegments;
+      }
+    }
+
+    if (shouldStrip) {
       strippedAny = true;
     } else {
       chunks.push(bytes.subarray(offset, totalSegmentEnd));
@@ -95,10 +122,11 @@ export const stripJpegMetadataSegments = (bytes: Uint8Array): Uint8Array => {
 export const scrubAssetMetadata = (
   asset: Pick<FileAsset, 'name' | 'category' | 'sizeBytes'>,
   rawBytes: Uint8Array,
+  stripOptions?: JpegStripOptions,
 ): ScrubbedFileResult => {
   const cleanedBytes =
     asset.category === 'photo' && isJpegBytes(rawBytes)
-      ? stripJpegMetadataSegments(rawBytes)
+      ? stripJpegMetadataSegments(rawBytes, stripOptions)
       : new Uint8Array(rawBytes);
 
   const originalSizeBytes = Math.max(asset.sizeBytes, rawBytes.byteLength);

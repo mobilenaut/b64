@@ -15,6 +15,7 @@ export interface SessionOutputItem {
 interface FilesTabProps {
   items: SessionOutputItem[];
   onExportItem?: (item: SessionOutputItem) => Promise<boolean> | boolean;
+  onExportAll?: (items: SessionOutputItem[]) => Promise<number> | number;
   onOpenItem?: (item: SessionOutputItem) => void;
   onCopyBase64?: (item: SessionOutputItem) => void;
   onShareItem?: (item: SessionOutputItem) => void;
@@ -30,6 +31,7 @@ function formatSizeKb(sizeBytes: number): string {
 export function FilesTab({
   items,
   onExportItem,
+  onExportAll,
   onOpenItem,
   onCopyBase64,
   onShareItem,
@@ -37,6 +39,46 @@ export function FilesTab({
   onClearAll,
 }: FilesTabProps): React.ReactElement {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [exportingAll, setExportingAll] = useState(false);
+
+  const handleExportAll = async () => {
+    if (items.length === 0 || exportingAll) {
+      return;
+    }
+
+    setExportingAll(true);
+    try {
+      if (onExportAll) {
+        const exportedCount = await onExportAll(items);
+        setStatusMessage(
+          exportedCount > 0
+            ? `Exported ${exportedCount} of ${items.length} files.`
+            : 'Export adapter not configured for session files.',
+        );
+        return;
+      }
+
+      if (!onExportItem) {
+        setStatusMessage('Export adapter not configured for session files.');
+        return;
+      }
+
+      let exportedCount = 0;
+      for (const item of items) {
+        const ok = await onExportItem(item);
+        if (ok) {
+          exportedCount += 1;
+        }
+      }
+      setStatusMessage(
+        exportedCount > 0
+          ? `Exported ${exportedCount} of ${items.length} files.`
+          : 'Export adapter not configured for session files.',
+      );
+    } finally {
+      setExportingAll(false);
+    }
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -50,19 +92,44 @@ export function FilesTab({
             </Text>
           </View>
 
-          <Pressable
-            onPress={() => {
-              onClearAll();
-              setStatusMessage('Cleared session output list.');
-            }}
-            disabled={items.length === 0}
-            accessibilityRole="button"
-            accessibilityLabel="Clear all session files"
-            accessibilityState={{ disabled: items.length === 0 }}
-            style={[styles.clearBtn, items.length === 0 && styles.disabledBtn]}
-          >
-            <Text style={styles.clearBtnText}>Clear All</Text>
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={() => {
+                void handleExportAll();
+              }}
+              disabled={items.length === 0 || exportingAll}
+              accessibilityRole="button"
+              accessibilityLabel="Export all session files"
+              accessibilityState={{
+                disabled: items.length === 0 || exportingAll,
+              }}
+              style={[
+                styles.exportAllBtn,
+                (items.length === 0 || exportingAll) && styles.disabledBtn,
+              ]}
+            >
+              <Text style={styles.exportAllText}>
+                {exportingAll ? 'Exporting…' : 'Export All'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                onClearAll();
+                setStatusMessage('Cleared session output list.');
+              }}
+              disabled={items.length === 0}
+              accessibilityRole="button"
+              accessibilityLabel="Clear all session files"
+              accessibilityState={{ disabled: items.length === 0 }}
+              style={[
+                styles.clearBtn,
+                items.length === 0 && styles.disabledBtn,
+              ]}
+            >
+              <Text style={styles.clearBtnText}>Clear All</Text>
+            </Pressable>
+          </View>
         </View>
 
         {statusMessage ? (
@@ -190,11 +257,16 @@ const styles = StyleSheet.create({
   headerCopy: {
     flex: 1,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
   },
   title: {
     fontSize: 16,
@@ -206,9 +278,22 @@ const styles = StyleSheet.create({
     color: '#5C574F',
     marginTop: 2,
   },
+  exportAllBtn: {
+    minHeight: 40,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: '#1E6F43',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportAllText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
   clearBtn: {
-    minHeight: 44,
-    paddingHorizontal: 14,
+    minHeight: 40,
+    paddingHorizontal: 10,
     borderRadius: 10,
     backgroundColor: '#1E1C18',
     alignItems: 'center',
@@ -216,7 +301,7 @@ const styles = StyleSheet.create({
   },
   clearBtnText: {
     color: '#F6F2E9',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   disabledBtn: {
@@ -281,25 +366,25 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
     marginTop: 2,
   },
   primaryActionBtn: {
-    minHeight: 44,
-    paddingHorizontal: 14,
+    minHeight: 38,
+    paddingHorizontal: 10,
     borderRadius: 10,
     backgroundColor: '#1E6F43',
     alignItems: 'center',
     justifyContent: 'center',
   },
   primaryActionText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: '#FFFFFF',
   },
   actionBtn: {
-    minHeight: 44,
-    paddingHorizontal: 12,
+    minHeight: 38,
+    paddingHorizontal: 9,
     borderRadius: 10,
     backgroundColor: '#F6F2E9',
     borderWidth: 1,
@@ -308,20 +393,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   actionText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: '#1E1C18',
   },
   removeBtn: {
-    minHeight: 44,
-    paddingHorizontal: 12,
+    minHeight: 38,
+    paddingHorizontal: 9,
     borderRadius: 10,
     backgroundColor: '#E5E1D8',
     alignItems: 'center',
     justifyContent: 'center',
   },
   removeText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: '#8C2D2D',
   },
