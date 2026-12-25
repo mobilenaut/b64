@@ -27,6 +27,12 @@ export interface Base64AssetSummary {
   scrubSupported: boolean;
 }
 
+export interface CodecEncodeOptions {
+  wrapLines?: boolean;
+  lineLength?: number;
+  cleanSuffix?: string;
+}
+
 export interface CodecDecodeOptions {
   trimWhitespace?: boolean;
 }
@@ -70,14 +76,17 @@ export const isMetadataScrubSupported = (
   return (
     normalizedMime === 'image/jpeg' ||
     normalizedMime === 'image/jpg' ||
+    normalizedMime === 'image/png' ||
     normalizedExt === 'jpg' ||
-    normalizedExt === 'jpeg'
+    normalizedExt === 'jpeg' ||
+    normalizedExt === 'png'
   );
 };
 
 const buildAssetSummary = (
   asset: Pick<FileAsset, 'name' | 'mimeType'>,
   encodedLength: number,
+  cleanSuffix?: string,
 ): Base64AssetSummary => {
   const extension = getFileExtension(asset.name);
   const mimeType =
@@ -86,7 +95,7 @@ const buildAssetSummary = (
 
   return {
     fileName: asset.name,
-    cleanFileName: buildCleanFileName(asset.name),
+    cleanFileName: buildCleanFileName(asset.name, cleanSuffix),
     extension,
     mimeType,
     category,
@@ -98,22 +107,30 @@ const buildAssetSummary = (
 export const encodeAssetTextToBase64 = (
   asset: Pick<FileAsset, 'name' | 'mimeType'>,
   text: string,
+  options: CodecEncodeOptions = {},
 ): { encoded: string; summary: Base64AssetSummary } => {
-  const encoded = encodeUtf8ToBase64(text);
+  const encoded = encodeUtf8ToBase64(text, {
+    wrapLines: options.wrapLines,
+    lineLength: options.lineLength,
+  });
   return {
     encoded,
-    summary: buildAssetSummary(asset, encoded.length),
+    summary: buildAssetSummary(asset, encoded.length, options.cleanSuffix),
   };
 };
 
 export const encodeAssetBytesToBase64 = (
   asset: Pick<FileAsset, 'name' | 'mimeType'>,
   bytes: Uint8Array,
+  options: CodecEncodeOptions = {},
 ): { encoded: string; summary: Base64AssetSummary } => {
-  const encoded = encodeBytesToBase64(bytes);
+  const encoded = encodeBytesToBase64(bytes, {
+    wrapLines: options.wrapLines,
+    lineLength: options.lineLength,
+  });
   return {
     encoded,
-    summary: buildAssetSummary(asset, encoded.length),
+    summary: buildAssetSummary(asset, encoded.length, options.cleanSuffix),
   };
 };
 

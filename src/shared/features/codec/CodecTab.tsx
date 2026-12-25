@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -22,21 +22,37 @@ export interface LoadedBinaryFile {
 }
 
 interface CodecTabProps {
+  defaultTrimWhitespace?: boolean;
+  wrapLines?: boolean;
   onLoadFile?: () => Promise<LoadedBinaryFile | null>;
-  onCopyOutput?: (value: string) => void;
+  onCopyOutput?: (value: string) => Promise<boolean> | boolean;
+  onSaveDecodedBinary?: (file: LoadedBinaryFile) => void;
 }
 
-export function CodecTab({ onLoadFile, onCopyOutput }: CodecTabProps) {
+export function CodecTab({
+  defaultTrimWhitespace = true,
+  wrapLines = false,
+  onLoadFile,
+  onCopyOutput,
+  onSaveDecodedBinary,
+}: CodecTabProps) {
   const [inputText, setInputText] = useState('');
   const [outputText, setOutputText] = useState('');
-  const [trimWhitespace, setTrimWhitespace] = useState(true);
+  const [trimWhitespace, setTrimWhitespace] = useState(defaultTrimWhitespace);
   const [loadedFile, setLoadedFile] = useState<LoadedBinaryFile | null>(null);
+  const [decodedBinary, setDecodedBinary] = useState<LoadedBinaryFile | null>(
+    null,
+  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    setTrimWhitespace(defaultTrimWhitespace);
+  }, [defaultTrimWhitespace]);
+
   const inputStats = useMemo(() => {
     if (loadedFile) {
-      return `${loadedFile.name} • ${loadedFile.bytes.length} bytes`;
+      return `Loaded file: ${loadedFile.name} • ${loadedFile.bytes.length} bytes`;
     }
     return `${inputText.length} chars`;
   }, [inputText.length, loadedFile]);
@@ -44,6 +60,8 @@ export function CodecTab({ onLoadFile, onCopyOutput }: CodecTabProps) {
   const handleLoadFile = async () => {
     setErrorMessage(null);
     setStatusMessage(null);
+    setDecodedBinary(null);
+
     if (!onLoadFile) {
       setErrorMessage('File loader is not wired yet.');
       return;
@@ -53,37 +71,43 @@ export function CodecTab({ onLoadFile, onCopyOutput }: CodecTabProps) {
     if (!picked) return;
 
     setLoadedFile(picked);
+    setInputText('');
     const { encoded, summary } = encodeAssetBytesToBase64(
       { name: picked.name, mimeType: picked.mimeType },
       picked.bytes,
+      { wrapLines },
     );
-    setInputText(encoded);
     setOutputText(encoded);
     setStatusMessage(
-      `Loaded ${summary.cleanFileName} (${summary.mimeType}, ${summary.encodedLength} b64 chars).`,
+      `Encoded ${summary.fileName} (${summary.mimeType}, ${summary.encodedLength} b64 chars).`,
     );
   };
 
   const handleEncode = () => {
     setErrorMessage(null);
     setStatusMessage(null);
+    setDecodedBinary(null);
 
     if (loadedFile && inputText.length === 0) {
       const { encoded, summary } = encodeAssetBytesToBase64(
         { name: loadedFile.name, mimeType: loadedFile.mimeType },
         loadedFile.bytes,
+        { wrapLines },
       );
       setOutputText(encoded);
-      setStatusMessage(`Encoded ${summary.fileName} to Base64.`);
+      setStatusMessage(
+        `Encoded ${summary.fileName} (${summary.encodedLength} b64 chars).`,
+      );
       return;
     }
 
     const { encoded, summary } = encodeAssetTextToBase64(
       {
-        name: loadedFile?.name ?? 'input.txt',
-        mimeType: loadedFile?.mimeType ?? 'text/plain',
+        name: 'input.txt',
+        mimeType: 'text/plain',
       },
       inputText,
+      { wrapLines },
     );
     setOutputText(encoded);
     setStatusMessage(`Encoded UTF-8 text (${summary.encodedLength} chars).`);
@@ -92,38 +116,70 @@ export function CodecTab({ onLoadFile, onCopyOutput }: CodecTabProps) {
   const handleDecode = () => {
     setErrorMessage(null);
     setStatusMessage(null);
+    setDecodedBinary(null);
 
-    const textResult = validateAndDecodeBase64(inputText, { trimWhitespace });
+    const sourcePayload = inputText || (loadedFile ? outputText : '');
+    const textResult = validateAndDecodeBase64(sourcePayload, {
+      trimWhitespace,
+    });
     if (textResult.valid) {
       setOutputText(textResult.decodedText ?? '');
       setStatusMessage('Decoded Base64 to UTF-8 text.');
       return;
     }
 
-    const bytesResult = decodeBase64ToAssetBytes(inputText, { trimWhitespace });
-    if (bytesResult.ok) {
+    const bytesResult = decodeBase64ToAssetBytes(sourcePayload, {
+      trimWhitespace,
+    });
+    if (bytesResult.ok && bytesResult.bytes.length > 0) {
+      const binaryFile: LoadedBinaryFile = {
+        name: `decoded_${Date.now()}.bin`,
+        mimeType: 'application/octet-stream',
+        bytes: bytesResult.bytes,
+      };
+      setDecodedBinary(binaryFile);
       setOutputText(`[Binary payload: ${bytesResult.bytes.length} bytes]`);
-      setStatusMessage('Decoded Base64 to raw binary bytes.');
+      setStatusMessage(
+        `Decoded ${bytesResult.bytes.length} binary bytes. Save to Session Files to export.`,
+      );
       return;
     }
 
     setErrorMessage(
-      textResult.error || bytesResult.error || 'Invalid Base64 payload.',
+      textResult.error ||
+        (bytesResult.ok ? 'Base64 input is empty.' : bytesResult.error) ||
+        'Invalid Base64 payload.',
     );
   };
 
   const handleClear = () => {
     setLoadedFile(null);
+    setDecodedBinary(null);
     setInputText('');
     setOutputText('');
     setErrorMessage(null);
     setStatusMessage('Cleared codec buffers.');
   };
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     if (!outputText) return;
-    onCopyOutput?.(outputText);
-    setStatusMessage('Copied output to clipboard.');
+    setErrorMessage(null);
+    if (!onCopyOutput) {
+      setErrorMessage('Clipboard adapter is not configured.');
+      return;
+    }
+    const ok = await onCopyOutput(outputText);
+    if (ok) {
+      setStatusMessage('Copied output to clipboard.');
+    } else {
+      setErrorMessage('Unable to copy output to clipboard.');
+    }
+  };
+
+  const handleSaveBinary = () => {
+    if (!decodedBinary || !onSaveDecodedBinary) return;
+    onSaveDecodedBinary(decodedBinary);
+    setStatusMessage(`Saved ${decodedBinary.name} to Session Files.`);
   };
 
   return (
@@ -133,7 +189,9 @@ export function CodecTab({ onLoadFile, onCopyOutput }: CodecTabProps) {
         <View style={styles.rowBetween}>
           <Text style={styles.sectionTitle}>Input</Text>
           <Pressable
-            onPress={() => void handleLoadFile()}
+            onPress={() => {
+              void handleLoadFile();
+            }}
             style={styles.secondaryBtn}
           >
             <Text style={styles.secondaryBtnText}>Load File</Text>
@@ -145,7 +203,9 @@ export function CodecTab({ onLoadFile, onCopyOutput }: CodecTabProps) {
         <TextInput
           value={inputText}
           onChangeText={next => {
-            setLoadedFile(null);
+            if (loadedFile) {
+              setLoadedFile(null);
+            }
             setInputText(next);
           }}
           placeholder="Paste text or Base64 payload..."
@@ -182,13 +242,25 @@ export function CodecTab({ onLoadFile, onCopyOutput }: CodecTabProps) {
       <View style={styles.card}>
         <View style={styles.rowBetween}>
           <Text style={styles.sectionTitle}>Output</Text>
-          <Pressable
-            onPress={handleCopy}
-            disabled={!outputText}
-            style={[styles.secondaryBtn, !outputText && styles.disabledBtn]}
-          >
-            <Text style={styles.secondaryBtnText}>Copy</Text>
-          </Pressable>
+          <View style={styles.outputActions}>
+            {decodedBinary && onSaveDecodedBinary ? (
+              <Pressable
+                onPress={handleSaveBinary}
+                style={styles.saveBinaryBtn}
+              >
+                <Text style={styles.saveBinaryBtnText}>Save to Files</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => {
+                void handleCopy();
+              }}
+              disabled={!outputText}
+              style={[styles.secondaryBtn, !outputText && styles.disabledBtn]}
+            >
+              <Text style={styles.secondaryBtnText}>Copy</Text>
+            </Pressable>
+          </View>
         </View>
 
         {errorMessage ? (
@@ -229,6 +301,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  outputActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   sectionTitle: {
@@ -303,6 +380,19 @@ const styles = StyleSheet.create({
   },
   secondaryBtnText: {
     color: '#1E1C18',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  saveBinaryBtn: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: '#1E6F43',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveBinaryBtnText: {
+    color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 13,
   },

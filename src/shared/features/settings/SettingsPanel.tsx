@@ -3,10 +3,9 @@ import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 export interface B64SettingsState {
   cleanSuffix: string;
-  stripJpegAppSegments: boolean;
+  stripMetadataSegments: boolean;
   trimWhitespaceDefault: boolean;
   wrapBase64Lines: boolean;
-  sessionOnlyStorage: boolean;
 }
 
 interface SettingsPanelProps {
@@ -27,7 +26,8 @@ export function SettingsPanel({ value, onChange }: SettingsPanelProps) {
       <View style={styles.card}>
         <Text style={styles.label}>Output Filename Suffix</Text>
         <Text style={styles.hint}>
-          Appended before the extension when saving scrubbed files.
+          Appended before the extension when saving scrubbed files (e.g.
+          _clean).
         </Text>
         <TextInput
           value={value.cleanSuffix}
@@ -41,9 +41,9 @@ export function SettingsPanel({ value, onChange }: SettingsPanelProps) {
       {(
         [
           [
-            'stripJpegAppSegments',
-            'Strip JPEG APP1–APP15 Metadata',
-            'Remove EXIF, GPS, XMP, IPTC, and vendor segments on JPEG inputs.',
+            'stripMetadataSegments',
+            'Strip Image Metadata (JPEG & PNG)',
+            'Remove EXIF, GPS, XMP, IPTC, comments, and PNG text chunks during scrub.',
           ],
           [
             'trimWhitespaceDefault',
@@ -52,13 +52,8 @@ export function SettingsPanel({ value, onChange }: SettingsPanelProps) {
           ],
           [
             'wrapBase64Lines',
-            'Wrap Base64 Output Lines',
-            'Format encoded output in fixed-width lines for readability.',
-          ],
-          [
-            'sessionOnlyStorage',
-            'Session-Only Storage',
-            'Keep generated outputs in RAM/temp and clear them on reset.',
+            'Wrap Base64 Output Lines (76 chars)',
+            'Format encoded Base64 output into fixed-width lines for readability.',
           ],
         ] as const
       ).map(([key, title, hint]) => (
@@ -73,6 +68,15 @@ export function SettingsPanel({ value, onChange }: SettingsPanelProps) {
           />
         </View>
       ))}
+
+      <View style={styles.infoCard}>
+        <Text style={styles.infoTitle}>Session-Only RAM Storage Active</Text>
+        <Text style={styles.hint}>
+          Processed files stay strictly in local session memory and are cleared
+          when you reset or close the app. Nothing is uploaded or persisted to
+          disk unless you explicitly export it.
+        </Text>
+      </View>
     </View>
   );
 }
@@ -128,5 +132,18 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: '#1E1C18',
+  },
+  infoCard: {
+    backgroundColor: '#F6F2E9',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#D8D1C4',
+    padding: 16,
+    gap: 4,
+  },
+  infoTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1E6F43',
   },
 });

@@ -1,6 +1,8 @@
 import {
   decodeBase64ToBytes,
+  encodeBytesPreviewToBase64,
   encodeBytesToBase64,
+  wrapBase64Lines,
 } from '../binaryBase64Service';
 
 describe('binaryBase64Service', () => {
@@ -29,8 +31,20 @@ describe('binaryBase64Service', () => {
   });
 
   it('rejects malformed length, padding, and characters', () => {
-    expect(() => decodeBase64ToBytes('abc')).toThrow();
-    expect(() => decodeBase64ToBytes('===')).toThrow();
-    expect(() => decodeBase64ToBytes('ab$d')).toThrow();
+    expect(() => decodeBase64ToBytes('abc')).toThrow(/length/i);
+    expect(() => decodeBase64ToBytes('====')).toThrow();
+    expect(() => decodeBase64ToBytes('ab=c')).toThrow(/padding/i);
+    expect(() => decodeBase64ToBytes('a=bc')).toThrow();
+    expect(() => decodeBase64ToBytes('ab$d')).toThrow(/character/i);
+  });
+
+  it('generates bounded previews and wraps lines at 76 chars', () => {
+    const sample = new Uint8Array(500).fill(65);
+    const preview = encodeBytesPreviewToBase64(sample, 64);
+    expect(preview.length).toBe(64);
+    expect(encodeBytesPreviewToBase64(new Uint8Array(), 64)).toBe('');
+
+    const wrapped = wrapBase64Lines('A'.repeat(160), 76);
+    expect(wrapped.split('\n').map(line => line.length)).toEqual([76, 76, 8]);
   });
 });

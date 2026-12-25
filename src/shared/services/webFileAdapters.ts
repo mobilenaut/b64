@@ -1,10 +1,12 @@
 /// <reference lib="dom" />
+import { setClipboardAdapter } from './localClipboard';
 import { setLocalFileExporterAdapter } from './localFileExporter';
 import {
   setLocalFilePickerAdapter,
   setMultiLocalFilePickerAdapter,
   type PickedLocalFile,
 } from './localFilePicker';
+import { setLocalFileSharerAdapter } from './localSharer';
 
 let webAdaptersRegistered = false;
 
@@ -74,6 +76,32 @@ function pickFilesFromBrowser(multiple: boolean): Promise<PickedLocalFile[]> {
   });
 }
 
+async function copyTextInBrowser(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function registerWebFileAdapters(): void {
   if (
     webAdaptersRegistered ||
@@ -103,7 +131,41 @@ export function registerWebFileAdapters(): void {
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 1500);
     return true;
+  });
+
+  setClipboardAdapter(copyTextInBrowser);
+
+  setLocalFileSharerAdapter(async ({ fileName, mimeType, bytes }) => {
+    if (
+      typeof navigator === 'undefined' ||
+      typeof navigator.share !== 'function' ||
+      typeof File === 'undefined'
+    ) {
+      return false;
+    }
+
+    const safeCopy = new Uint8Array(bytes.byteLength);
+    safeCopy.set(bytes);
+    const shareFile = new File([safeCopy], fileName, {
+      type: mimeType || 'application/octet-stream',
+    });
+
+    if (
+      typeof navigator.canShare === 'function' &&
+      !navigator.canShare({ files: [shareFile] })
+    ) {
+      return false;
+    }
+
+    try {
+      await navigator.share({ files: [shareFile], title: fileName });
+      return true;
+    } catch {
+      return false;
+    }
   });
 }

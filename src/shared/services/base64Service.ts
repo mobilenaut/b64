@@ -1,3 +1,9 @@
+import {
+  decodeBase64ToBytes,
+  encodeBytesToBase64,
+  normalizeBase64Whitespace,
+} from './binaryBase64Service';
+
 export interface Base64DecodeResult {
   valid: boolean;
   decodedText?: string;
@@ -5,11 +11,6 @@ export interface Base64DecodeResult {
   error?: string;
 }
 
-const BASE64_ALPHABET =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const BASE64_CHAR_TO_VAL = new Map<string, number>(
-  Array.from(BASE64_ALPHABET, (char, index) => [char, index]),
-);
 const BASE64_CLEAN_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 const hasValidContinuations = (
@@ -88,8 +89,9 @@ const decodeUtf8Bytes = (bytes: Uint8Array): string | null => {
         ((b0 & 0x0f) << 12) |
         ((bytes[i + 1] & 0x3f) << 6) |
         (bytes[i + 2] & 0x3f);
-      if (codePoint < 0x800 || (codePoint >= 0xd800 && codePoint <= 0xdfff))
+      if (codePoint < 0x800 || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
         return null;
+      }
       result += String.fromCharCode(codePoint);
       i += 3;
     } else if ((b0 & 0xf8) === 0xf0) {
@@ -114,69 +116,8 @@ const decodeUtf8Bytes = (bytes: Uint8Array): string | null => {
   return result;
 };
 
-const encodeBytesToBase64 = (bytes: Uint8Array): string => {
-  let output = '';
-
-  for (let i = 0; i < bytes.length; i += 3) {
-    const b0 = bytes[i];
-    const hasB1 = i + 1 < bytes.length;
-    const hasB2 = i + 2 < bytes.length;
-    const b1 = hasB1 ? bytes[i + 1] : 0;
-    const b2 = hasB2 ? bytes[i + 2] : 0;
-
-    const triple = (b0 << 16) | (b1 << 8) | b2;
-    output += BASE64_ALPHABET[(triple >>> 18) & 0x3f];
-    output += BASE64_ALPHABET[(triple >>> 12) & 0x3f];
-    output += hasB1 ? BASE64_ALPHABET[(triple >>> 6) & 0x3f] : '=';
-    output += hasB2 ? BASE64_ALPHABET[triple & 0x3f] : '=';
-  }
-
-  return output;
-};
-
-const decodeBase64ToBytes = (normalizedBase64: string): Uint8Array => {
-  const padCount = normalizedBase64.endsWith('==')
-    ? 2
-    : normalizedBase64.endsWith('=')
-    ? 1
-    : 0;
-  const outputLength = (normalizedBase64.length / 4) * 3 - padCount;
-  const bytes = new Uint8Array(Math.max(0, outputLength));
-
-  let byteIndex = 0;
-  for (let i = 0; i < normalizedBase64.length; i += 4) {
-    const c0 = BASE64_CHAR_TO_VAL.get(normalizedBase64[i]) ?? 0;
-    const c1 = BASE64_CHAR_TO_VAL.get(normalizedBase64[i + 1]) ?? 0;
-    const isPad2 = normalizedBase64[i + 2] === '=';
-    const isPad3 = normalizedBase64[i + 3] === '=';
-    const c2 = isPad2
-      ? 0
-      : BASE64_CHAR_TO_VAL.get(normalizedBase64[i + 2]) ?? 0;
-    const c3 = isPad3
-      ? 0
-      : BASE64_CHAR_TO_VAL.get(normalizedBase64[i + 3]) ?? 0;
-
-    const sextet = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
-
-    if (byteIndex < bytes.length) {
-      bytes[byteIndex] = (sextet >>> 16) & 0xff;
-      byteIndex += 1;
-    }
-    if (!isPad2 && byteIndex < bytes.length) {
-      bytes[byteIndex] = (sextet >>> 8) & 0xff;
-      byteIndex += 1;
-    }
-    if (!isPad3 && byteIndex < bytes.length) {
-      bytes[byteIndex] = sextet & 0xff;
-      byteIndex += 1;
-    }
-  }
-
-  return bytes;
-};
-
 export const normalizeBase64Input = (input: string): string =>
-  input.replace(/\s+/g, '');
+  normalizeBase64Whitespace(input);
 
 export const isValidBase64 = (input: string): boolean => {
   const cleaned = normalizeBase64Input(input);
@@ -195,8 +136,10 @@ export const isValidBase64 = (input: string): boolean => {
   return true;
 };
 
-export const encodeUtf8ToBase64 = (text: string): string =>
-  encodeBytesToBase64(encodeUtf8Bytes(text));
+export const encodeUtf8ToBase64 = (
+  text: string,
+  options: { wrapLines?: boolean; lineLength?: number } = {},
+): string => encodeBytesToBase64(encodeUtf8Bytes(text), options);
 
 export const decodeBase64ToUtf8 = (base64Input: string): Base64DecodeResult => {
   const cleaned = normalizeBase64Input(base64Input);
@@ -211,7 +154,7 @@ export const decodeBase64ToUtf8 = (base64Input: string): Base64DecodeResult => {
     };
   }
 
-  const bytes = decodeBase64ToBytes(cleaned);
+  const bytes = decodeBase64ToBytes(cleaned, { trimWhitespace: false });
   const decodedText = decodeUtf8Bytes(bytes);
 
   if (decodedText === null) {

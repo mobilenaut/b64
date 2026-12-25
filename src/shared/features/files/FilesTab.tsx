@@ -6,9 +6,9 @@ export interface SessionOutputItem {
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  bytesSaved?: number;
   bytes: Uint8Array;
   base64Preview: string;
-  base64Payload?: string;
   createdAt: string;
 }
 
@@ -17,8 +17,8 @@ interface FilesTabProps {
   onExportItem?: (item: SessionOutputItem) => Promise<boolean> | boolean;
   onExportAll?: (items: SessionOutputItem[]) => Promise<number> | number;
   onOpenItem?: (item: SessionOutputItem) => void;
-  onCopyBase64?: (item: SessionOutputItem) => void;
-  onShareItem?: (item: SessionOutputItem) => void;
+  onCopyBase64?: (item: SessionOutputItem) => Promise<boolean> | boolean;
+  onShareItem?: (item: SessionOutputItem) => Promise<boolean> | boolean;
   onRemoveItem: (id: string) => void;
   onClearAll: () => void;
 }
@@ -39,7 +39,13 @@ export function FilesTab({
   onClearAll,
 }: FilesTabProps): React.ReactElement {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusIsError, setStatusIsError] = useState(false);
   const [exportingAll, setExportingAll] = useState(false);
+
+  const setStatus = (msg: string, isError = false) => {
+    setStatusMessage(msg);
+    setStatusIsError(isError);
+  };
 
   const handleExportAll = async () => {
     if (items.length === 0 || exportingAll) {
@@ -50,16 +56,17 @@ export function FilesTab({
     try {
       if (onExportAll) {
         const exportedCount = await onExportAll(items);
-        setStatusMessage(
+        setStatus(
           exportedCount > 0
             ? `Exported ${exportedCount} of ${items.length} files.`
             : 'Export adapter not configured for session files.',
+          exportedCount === 0,
         );
         return;
       }
 
       if (!onExportItem) {
-        setStatusMessage('Export adapter not configured for session files.');
+        setStatus('Export adapter not configured for session files.', true);
         return;
       }
 
@@ -70,10 +77,11 @@ export function FilesTab({
           exportedCount += 1;
         }
       }
-      setStatusMessage(
+      setStatus(
         exportedCount > 0
           ? `Exported ${exportedCount} of ${items.length} files.`
           : 'Export adapter not configured for session files.',
+        exportedCount === 0,
       );
     } finally {
       setExportingAll(false);
@@ -87,7 +95,7 @@ export function FilesTab({
           <View style={styles.headerCopy}>
             <Text style={styles.title}>Session Files</Text>
             <Text style={styles.subtitle}>
-              In-memory / temp only • {items.length}{' '}
+              In-memory only • {items.length}{' '}
               {items.length === 1 ? 'item' : 'items'}
             </Text>
           </View>
@@ -116,7 +124,7 @@ export function FilesTab({
             <Pressable
               onPress={() => {
                 onClearAll();
-                setStatusMessage('Cleared session output list.');
+                setStatus('Cleared session output list.');
               }}
               disabled={items.length === 0}
               accessibilityRole="button"
@@ -133,7 +141,10 @@ export function FilesTab({
         </View>
 
         {statusMessage ? (
-          <Text style={styles.status} accessibilityLiveRegion="polite">
+          <Text
+            style={[styles.status, statusIsError && styles.statusError]}
+            accessibilityLiveRegion="polite"
+          >
             {statusMessage}
           </Text>
         ) : null}
@@ -143,8 +154,8 @@ export function FilesTab({
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>No session outputs yet</Text>
           <Text style={styles.emptyCopy}>
-            Scrubbed JPEGs and encoded payloads you save will appear here until
-            you close or clear the session.
+            Scrubbed JPEG/PNG files and decoded binary payloads will appear here
+            until you clear or close the session.
           </Text>
         </View>
       ) : (
@@ -156,6 +167,9 @@ export function FilesTab({
               </Text>
               <Text style={styles.sizeText}>
                 {formatSizeKb(item.sizeBytes)}
+                {item.bytesSaved && item.bytesSaved > 0
+                  ? ` (-${formatSizeKb(item.bytesSaved)})`
+                  : ''}
               </Text>
             </View>
 
@@ -164,19 +178,18 @@ export function FilesTab({
             </Text>
 
             <Text style={styles.preview} numberOfLines={2}>
-              {item.base64Preview ||
-                item.base64Payload ||
-                'No preview available'}
+              {item.base64Preview || 'No preview available'}
             </Text>
 
             <View style={styles.actionRow}>
               <Pressable
                 onPress={async () => {
                   const ok = await onExportItem?.(item);
-                  setStatusMessage(
+                  setStatus(
                     ok
                       ? `Exported ${item.fileName}.`
                       : `Export adapter not configured for ${item.fileName}.`,
+                    !ok,
                   );
                 }}
                 accessibilityRole="button"
@@ -186,22 +199,33 @@ export function FilesTab({
                 <Text style={styles.primaryActionText}>Export</Text>
               </Pressable>
 
-              <Pressable
-                onPress={() => {
-                  onOpenItem?.(item);
-                  setStatusMessage(`Opened ${item.fileName}.`);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${item.fileName}`}
-                style={styles.actionBtn}
-              >
-                <Text style={styles.actionText}>Open</Text>
-              </Pressable>
+              {onOpenItem ? (
+                <Pressable
+                  onPress={() => {
+                    onOpenItem(item);
+                    setStatus(`Opened ${item.fileName}.`);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${item.fileName}`}
+                  style={styles.actionBtn}
+                >
+                  <Text style={styles.actionText}>Open</Text>
+                </Pressable>
+              ) : null}
 
               <Pressable
-                onPress={() => {
-                  onCopyBase64?.(item);
-                  setStatusMessage(`Copied Base64 for ${item.fileName}.`);
+                onPress={async () => {
+                  if (!onCopyBase64) {
+                    setStatus('Clipboard adapter is not configured.', true);
+                    return;
+                  }
+                  const ok = await onCopyBase64(item);
+                  setStatus(
+                    ok
+                      ? `Copied Base64 for ${item.fileName}.`
+                      : `Unable to copy Base64 for ${item.fileName}.`,
+                    !ok,
+                  );
                 }}
                 accessibilityRole="button"
                 accessibilityLabel={`Copy Base64 for ${item.fileName}`}
@@ -211,9 +235,18 @@ export function FilesTab({
               </Pressable>
 
               <Pressable
-                onPress={() => {
-                  onShareItem?.(item);
-                  setStatusMessage(`Shared ${item.fileName}.`);
+                onPress={async () => {
+                  if (!onShareItem) {
+                    setStatus('Share adapter is not configured.', true);
+                    return;
+                  }
+                  const ok = await onShareItem(item);
+                  setStatus(
+                    ok
+                      ? `Shared ${item.fileName}.`
+                      : 'File sharing is not supported on this browser/device.',
+                    !ok,
+                  );
                 }}
                 accessibilityRole="button"
                 accessibilityLabel={`Share ${item.fileName}`}
@@ -225,7 +258,7 @@ export function FilesTab({
               <Pressable
                 onPress={() => {
                   onRemoveItem(item.id);
-                  setStatusMessage(`Removed ${item.fileName}.`);
+                  setStatus(`Removed ${item.fileName}.`);
                 }}
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${item.fileName}`}
@@ -311,6 +344,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#1E6F43',
+  },
+  statusError: {
+    color: '#A62626',
   },
   emptyCard: {
     backgroundColor: '#EFE9DC',

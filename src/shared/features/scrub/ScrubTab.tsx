@@ -15,13 +15,14 @@ import {
 import { isMetadataScrubSupported } from '../../models/base64CodecModel';
 
 export interface MetadataSegmentOption {
-  id: string;
+  id: 'exif' | 'xmp' | 'iptc' | 'comments' | 'appOther';
   label: string;
   detail: string;
   enabled: boolean;
 }
 
 export interface ScrubQueueFile {
+  id: string;
   name: string;
   mimeType: string;
   sizeBytes: number;
@@ -30,39 +31,53 @@ export interface ScrubQueueFile {
 const DEFAULT_SEGMENTS: MetadataSegmentOption[] = [
   {
     id: 'exif',
-    label: 'APP1 EXIF / GPS',
-    detail: 'Camera & coordinates',
+    label: 'EXIF / GPS',
+    detail: 'Camera details, serials & coordinates (JPEG APP1 / PNG eXIf)',
     enabled: true,
   },
   {
     id: 'xmp',
-    label: 'APP1 XMP',
-    detail: 'Edit history & sidecars',
+    label: 'XMP Sidecar',
+    detail: 'Edit history & creator profiles (APP1 XMP / PNG iTXt)',
     enabled: true,
   },
   {
     id: 'iptc',
-    label: 'APP13 IPTC',
-    detail: 'Author & copyright tags',
+    label: 'IPTC & PNG Text',
+    detail: 'Author, copyright & tEXt/zTXt/tIME chunks',
+    enabled: true,
+  },
+  {
+    id: 'comments',
+    label: 'File Comments',
+    detail: 'JPEG COM (0xFE) comment markers',
     enabled: true,
   },
   {
     id: 'appOther',
-    label: 'APP2–APP15',
-    detail: 'ICC profiles & vendor markers',
+    label: 'Vendor & ICC Markers',
+    detail: 'JPEG APP2–APP15 & PNG iCCP/pHYs chunks',
     enabled: false,
   },
 ];
 
 interface ScrubTabProps {
   queue?: ScrubQueueFile[];
+  cleanSuffix?: string;
+  stripEnabled?: boolean;
   onQueueChange?: (nextQueue: ScrubQueueFile[]) => void;
   onPickLocalFile?: () => Promise<ScrubQueueFile | null>;
   onPickLocalFiles?: () => Promise<ScrubQueueFile[]>;
   onSaveClean?: (fileName: string, enabledIds: string[]) => void;
   onSaveCleanBatch?: (files: ScrubQueueFile[], enabledIds: string[]) => void;
-  onCopyBase64?: (fileName: string) => void;
-  onShareClean?: (fileName: string) => void;
+  onCopyBase64?: (
+    file: ScrubQueueFile,
+    enabledIds: string[],
+  ) => Promise<boolean> | boolean;
+  onShareClean?: (
+    file: ScrubQueueFile,
+    enabledIds: string[],
+  ) => Promise<boolean> | boolean;
 }
 
 function formatSize(bytes: number): string {
@@ -74,6 +89,8 @@ function formatSize(bytes: number): string {
 
 export function ScrubTab({
   queue: controlledQueue,
+  cleanSuffix = '_clean',
+  stripEnabled = true,
   onQueueChange,
   onPickLocalFile,
   onPickLocalFiles,
@@ -86,6 +103,7 @@ export function ScrubTab({
   const [segments, setSegments] =
     useState<MetadataSegmentOption[]>(DEFAULT_SEGMENTS);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusIsError, setStatusIsError] = useState(false);
 
   const queue = controlledQueue ?? internalQueue;
   const updateQueue = (nextQueue: ScrubQueueFile[]) => {
@@ -96,30 +114,35 @@ export function ScrubTab({
     }
   };
 
+  const setStatus = (message: string | null, isError = false) => {
+    setStatusMessage(message);
+    setStatusIsError(isError);
+  };
+
   const enabledIds = useMemo(
-    () => segments.filter(s => s.enabled).map(s => s.id),
-    [segments],
+    () => (stripEnabled ? segments.filter(s => s.enabled).map(s => s.id) : []),
+    [segments, stripEnabled],
   );
 
   const enrichedQueue = useMemo(
     () =>
-      queue.map((file, index) => {
+      queue.map(file => {
         const extension = getFileExtension(file.name);
         const category = detectFileCategory(file.name, file.mimeType);
         const scrubSupported = isMetadataScrubSupported(
           file.mimeType,
           extension,
         );
-        const cleanFileName = buildCleanFileName(file.name);
+        const cleanFileName = buildCleanFileName(file.name, cleanSuffix);
         return {
-          key: `${file.name}_${file.sizeBytes}_${index}`,
+          key: file.id,
           file,
           category,
           scrubSupported,
           cleanFileName,
         };
       }),
-    [queue],
+    [queue, cleanSuffix],
   );
 
   const totalBytes = useMemo(
@@ -127,24 +150,24 @@ export function ScrubTab({
     [queue],
   );
 
-  const jpegCount = useMemo(
+  const supportedCount = useMemo(
     () => enrichedQueue.filter(item => item.scrubSupported).length,
     [enrichedQueue],
   );
 
   const hasFiles = queue.length > 0;
-  const hasJpeg = jpegCount > 0;
+  const hasSupported = supportedCount > 0;
   const primaryItem = enrichedQueue[0] ?? null;
 
   const handlePick = async () => {
-    setStatusMessage(null);
+    setStatus(null);
     if (onPickLocalFiles) {
       const picked = await onPickLocalFiles();
       if (picked.length === 0) {
         return;
       }
       updateQueue(picked);
-      setStatusMessage(
+      setStatus(
         `Loaded ${picked.length} ${
           picked.length === 1 ? 'file' : 'files'
         } (${formatSize(picked.reduce((s, f) => s + f.sizeBytes, 0))}).`,
@@ -158,24 +181,24 @@ export function ScrubTab({
         return;
       }
       updateQueue([picked]);
-      setStatusMessage(`Loaded ${picked.name}.`);
+      setStatus(`Loaded ${picked.name}.`);
       return;
     }
 
-    setStatusMessage('Local file picker adapter is not configured.');
+    setStatus('Local file picker adapter is not configured.', true);
   };
 
-  const handleRemoveAt = (index: number) => {
-    updateQueue(queue.filter((_, idx) => idx !== index));
-    setStatusMessage(null);
+  const handleRemoveById = (id: string) => {
+    updateQueue(queue.filter(item => item.id !== id));
+    setStatus(null);
   };
 
   const handleClearQueue = () => {
     updateQueue([]);
-    setStatusMessage('Cleared selected files.');
+    setStatus('Cleared selected files.');
   };
 
-  const toggleSegment = (id: string) => {
+  const toggleSegment = (id: MetadataSegmentOption['id']) => {
     setSegments(prev =>
       prev.map(item =>
         item.id === id ? { ...item, enabled: !item.enabled } : item,
@@ -194,10 +217,40 @@ export function ScrubTab({
         onSaveClean(item.cleanFileName, enabledIds);
       }
     }
-    setStatusMessage(
-      `Queued ${queue.length} clean ${
+    setStatus(
+      `Saved ${queue.length} clean ${
         queue.length === 1 ? 'file' : 'files'
-      } for session export.`,
+      } to Session Files.`,
+    );
+  };
+
+  const handleCopyPrimary = async () => {
+    if (!primaryItem) return;
+    if (!onCopyBase64) {
+      setStatus('Clipboard adapter is not configured.', true);
+      return;
+    }
+    const ok = await onCopyBase64(primaryItem.file, enabledIds);
+    setStatus(
+      ok
+        ? `Copied Base64 for ${primaryItem.cleanFileName}.`
+        : 'Unable to copy Base64 to clipboard.',
+      !ok,
+    );
+  };
+
+  const handleSharePrimary = async () => {
+    if (!primaryItem) return;
+    if (!onShareClean) {
+      setStatus('Share adapter is not configured.', true);
+      return;
+    }
+    const ok = await onShareClean(primaryItem.file, enabledIds);
+    setStatus(
+      ok
+        ? `Shared ${primaryItem.cleanFileName}.`
+        : 'File sharing is not supported on this browser/device.',
+      !ok,
     );
   };
 
@@ -211,11 +264,13 @@ export function ScrubTab({
             <View
               style={[
                 styles.badge,
-                hasJpeg ? styles.badgeSupported : styles.badgePassthrough,
+                hasSupported ? styles.badgeSupported : styles.badgePassthrough,
               ]}
             >
               <Text style={styles.badgeText}>
-                {hasJpeg ? `${jpegCount} JPEG EXIF strip` : 'Passthrough only'}
+                {hasSupported
+                  ? `${supportedCount} JPEG/PNG scrub`
+                  : 'Passthrough only'}
               </Text>
             </View>
           ) : null}
@@ -225,8 +280,8 @@ export function ScrubTab({
           <View style={styles.emptyBox}>
             <Text style={styles.emptyTitle}>No files selected</Text>
             <Text style={styles.emptyCopy}>
-              Pick one or more images to strip EXIF, XMP, IPTC, or vendor
-              APP2–APP15 markers locally.
+              Pick one or more JPEG or PNG images to strip EXIF, GPS, XMP, IPTC,
+              comments, and PNG metadata chunks locally.
             </Text>
           </View>
         ) : (
@@ -251,7 +306,7 @@ export function ScrubTab({
               contentContainerStyle={styles.queueListContent}
               nestedScrollEnabled
             >
-              {enrichedQueue.map((item, idx) => (
+              {enrichedQueue.map(item => (
                 <View key={item.key} style={styles.queueRow}>
                   <View style={styles.queueCopy}>
                     <Text style={styles.queueName} numberOfLines={1}>
@@ -259,11 +314,11 @@ export function ScrubTab({
                     </Text>
                     <Text style={styles.queueMeta} numberOfLines={1}>
                       {item.category} • {formatSize(item.file.sizeBytes)} •{' '}
-                      {item.scrubSupported ? 'EXIF strip' : 'Passthrough'}
+                      {item.scrubSupported ? 'Metadata strip' : 'Passthrough'}
                     </Text>
                   </View>
                   <Pressable
-                    onPress={() => handleRemoveAt(idx)}
+                    onPress={() => handleRemoveById(item.file.id)}
                     accessibilityRole="button"
                     accessibilityLabel={`Remove ${item.file.name}`}
                     style={styles.removeChip}
@@ -292,7 +347,12 @@ export function ScrubTab({
 
       {/* Metadata Checklist */}
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Metadata Segments to Strip</Text>
+        <View style={styles.rowBetween}>
+          <Text style={styles.sectionTitle}>Metadata Segments to Strip</Text>
+          {!stripEnabled ? (
+            <Text style={styles.disabledNote}>Disabled in Settings</Text>
+          ) : null}
+        </View>
         {segments.map(seg => (
           <View key={seg.id} style={styles.segmentRow}>
             <View style={styles.segmentCopy}>
@@ -300,8 +360,8 @@ export function ScrubTab({
               <Text style={styles.segmentDetail}>{seg.detail}</Text>
             </View>
             <Switch
-              value={seg.enabled}
-              disabled={!hasJpeg}
+              value={stripEnabled && seg.enabled}
+              disabled={!hasSupported || !stripEnabled}
               onValueChange={() => toggleSegment(seg.id)}
             />
           </View>
@@ -320,7 +380,10 @@ export function ScrubTab({
         </Text>
 
         {statusMessage ? (
-          <Text style={styles.status} accessibilityLiveRegion="polite">
+          <Text
+            style={[styles.status, statusIsError && styles.statusError]}
+            accessibilityLiveRegion="polite"
+          >
             {statusMessage}
           </Text>
         ) : null}
@@ -343,13 +406,7 @@ export function ScrubTab({
 
           <Pressable
             onPress={() => {
-              if (!primaryItem) {
-                return;
-              }
-              onCopyBase64?.(primaryItem.cleanFileName);
-              setStatusMessage(
-                `Copied Base64 for ${primaryItem.cleanFileName}.`,
-              );
+              void handleCopyPrimary();
             }}
             disabled={!hasFiles}
             accessibilityRole="button"
@@ -362,11 +419,7 @@ export function ScrubTab({
 
           <Pressable
             onPress={() => {
-              if (!primaryItem) {
-                return;
-              }
-              onShareClean?.(primaryItem.cleanFileName);
-              setStatusMessage(`Ready to share ${primaryItem.cleanFileName}.`);
+              void handleSharePrimary();
             }}
             disabled={!hasFiles}
             accessibilityRole="button"
@@ -406,6 +459,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textTransform: 'uppercase',
     color: '#5C574F',
+  },
+  disabledNote: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#8C2D2D',
   },
   badge: {
     paddingHorizontal: 10,
@@ -543,6 +601,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#1E6F43',
     fontWeight: '600',
+  },
+  statusError: {
+    color: '#A62626',
   },
   actionRow: {
     flexDirection: 'row',

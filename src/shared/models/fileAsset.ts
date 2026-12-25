@@ -70,12 +70,13 @@ export const buildCleanFileName = (
   suffix = 'clean',
 ): string => {
   const trimmed = fileName.trim() || 'file';
+  const normalizedSuffix = suffix.trim().replace(/^_+/, '') || 'clean';
   const ext = getFileExtension(trimmed);
   if (!ext) {
-    return `${trimmed}_${suffix}`;
+    return `${trimmed}_${normalizedSuffix}`;
   }
   const stem = trimmed.slice(0, trimmed.length - ext.length - 1) || 'file';
-  return `${stem}_${suffix}.${ext}`;
+  return `${stem}_${normalizedSuffix}.${ext}`;
 };
 
 export const formatFileSize = (sizeBytes: number): string => {

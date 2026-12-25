@@ -69,11 +69,37 @@ export function AppShell({
         </Pressable>
       </View>
 
-      {/* Active Tab Body */}
+      {/* Active Tab Body (mounted panes preserve state across tab switches) */}
       <View style={styles.body}>
-        {activeTab === 'scrub' && renderScrubTab()}
-        {activeTab === 'codec' && renderCodecTab()}
-        {activeTab === 'files' && renderFilesTab()}
+        <View
+          style={[
+            styles.tabPane,
+            activeTab !== 'scrub' && styles.tabPaneHidden,
+          ]}
+          pointerEvents={activeTab === 'scrub' ? 'auto' : 'none'}
+        >
+          {renderScrubTab()}
+        </View>
+
+        <View
+          style={[
+            styles.tabPane,
+            activeTab !== 'codec' && styles.tabPaneHidden,
+          ]}
+          pointerEvents={activeTab === 'codec' ? 'auto' : 'none'}
+        >
+          {renderCodecTab()}
+        </View>
+
+        <View
+          style={[
+            styles.tabPane,
+            activeTab !== 'files' && styles.tabPaneHidden,
+          ]}
+          pointerEvents={activeTab === 'files' ? 'auto' : 'none'}
+        >
+          {renderFilesTab()}
+        </View>
       </View>
 
       {/* Bottom Tab Bar (3 Tabs) */}
@@ -138,30 +164,33 @@ export function AppShell({
                 renderSettingsContent()
               ) : (
                 <Text style={styles.sheetText}>
-                  Configure default suffix (_clean), JPEG APP1–APP15 stripping,
-                  Trim Whitespace, line wrapping, and session-only storage.
+                  Configure default suffix (_clean), JPEG/PNG metadata
+                  stripping, Trim Whitespace, and Base64 line wrapping.
                 </Text>
               ))}
 
             {overlay === 'formats' && (
               <Text style={styles.sheetText}>
-                • Metadata Scrubbing: JPEG (APP1–APP15 EXIF/GPS/Thumbnail)
-                {'\n'}• Base64 Codec: UTF-8 text & raw binary bytes (PNG, WebP,
-                HEIC, PDF, JSON, TXT)
+                • Metadata Scrubbing (Core): JPEG (APP1 EXIF/GPS/XMP, APP13
+                IPTC, COM comments, APP2–APP15) &amp; PNG (eXIf, tEXt, zTXt,
+                iTXt, tIME)
+                {'\n'}• Passthrough Only: WebP, HEIC, PDF, video, and other
+                binary containers (explicitly badged)
+                {'\n'}• Base64 Codec: UTF-8 text &amp; raw binary files
               </Text>
             )}
 
             {overlay === 'privacy' && (
               <Text style={styles.sheetText}>
                 100% local-only execution. No analytics SDKs, no ads, no
-                telemetry, and F-Droid–friendly dependencies.
+                telemetry, and F-Droid–friendly FOSS dependencies.
               </Text>
             )}
 
             {overlay === 'about' && (
               <Text style={styles.sheetText}>
                 b64 is an open-source, offline-first privacy utility for
-                metadata removal and Base64 encoding/decoding.
+                byte-level metadata removal and Base64 encoding/decoding.
               </Text>
             )}
           </ScrollView>
@@ -220,6 +249,12 @@ const styles = StyleSheet.create({
   },
   body: {
     flex: 1,
+  },
+  tabPane: {
+    flex: 1,
+  },
+  tabPaneHidden: {
+    display: 'none',
   },
   tabBar: {
     flexDirection: 'row',
