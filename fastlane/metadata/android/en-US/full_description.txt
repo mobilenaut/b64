@@ -1,0 +1,13 @@
+b64 is a lightweight, 100% offline privacy utility for stripping hidden metadata from images and encoding or decoding Base64 payloads directly on your device.
+
+Features:
+- Lossless byte-level JPEG metadata removal (APP1 EXIF/GPS, APP1 XMP, APP13 IPTC, COM comments, and optional APP2-APP15 vendor markers)
+- PNG metadata chunk stripping (eXIf, tEXt, zTXt, iTXt, tIME, and optional iCCP/pHYs chunks)
+- Batch file selection and export via Android Storage Access Framework (SAF) and the native Share Sheet
+- Full UTF-8 text and binary file Base64 encoder/decoder with whitespace trimming and 76-character line wrapping
+- Session-only RAM storage: processed files stay in memory until you export or clear them
+
+Privacy & FOSS:
+- 100% on-device execution with zero network calls
+- No analytics, no ads, no telemetry, and no proprietary SDKs
+- Open-source and built for F-Droid
