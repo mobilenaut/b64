@@ -1,97 +1,88 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# b64
 
-# Getting Started
+A lightweight, 100% offline React Native utility for stripping hidden metadata from images and encoding or decoding Base64 payloads directly on your device.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+Built by [**Jagan Ganesh**](https://github.com/jaganganesh) under [**Mobilenaut**](https://github.com/mobilenaut) — zero network calls, zero trackers, and designed for **F-Droid**.
 
-## Step 1: Start Metro
+---
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+## Features
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+- **Lossless JPEG Metadata Scrubbing:** Strips `APP1` EXIF/GPS (including embedded EXIF thumbnails), `APP1` XMP edit history, `APP13` IPTC, `COM` comments, and optional `APP2–APP15` vendor segments at the byte level without re-encoding pixels.
+- **PNG Metadata Chunk Scrubbing:** Removes `eXIf`, `tEXt`, `zTXt`, `iTXt`, `tIME`, and optional `iCCP`/`pHYs` chunks while preserving `IHDR`, `IDAT`, and `IEND`.
+- **Pluggable Scrubber Registry:** Format handlers are registered via `registerMetadataScrubber` / `unregisterMetadataScrubber`, keeping the core parser modular and extensible.
+- **UTF-8 & Binary Base64 Codec:** Pure ES6+/TypeScript Base64 encoder and decoder with whitespace normalization, 76-character line wrapping, lazy previews for large batches, and binary decode export to Session Files.
+- **Session-Only RAM Storage:** Picked and scrubbed files stay in memory until you export or clear them. Temporary picker cache files on Android are deleted immediately after reading.
+- **Native Android SAF & Share Sheet:** Batch file selection and export via Android's Storage Access Framework (SAF) plus native Share Sheet and clipboard integration.
 
-```sh
-# Using npm
-npm start
+---
 
-# OR using Yarn
-yarn start
+## Privacy & F-Droid Compliance
+
+- **Zero Network Permission in Release:** Release builds explicitly strip `android.permission.INTERNET` via `android/app/src/release/AndroidManifest.xml`.
+- **No Telemetry or Proprietary SDKs:** Zero analytics, ads, crash reporters, or Google Play Services dependencies.
+- **Reproducible-Friendly Gradle Config:** `dependenciesInfo` is disabled in `android/app/build.gradle` and release builds remain unsigned by default for F-Droid signing.
+- See [PRIVACY.md](./PRIVACY.md) for the full policy.
+
+---
+
+## Project Structure
+
+```text
+b64/
+├── App.tsx                          # Root tab & session state orchestration
+├── index.js                         # Web & Native adapter registration entrypoint
+├── fastlane/metadata/android/en-US/ # F-Droid store listing & changelogs
+└── src/
+    ├── app/                         # AppShell & navigation chrome
+    └── shared/
+        ├── components/              # NavDrawer, DonateModal, Paper UI primitives
+        ├── constants/               # Support URLs & app metadata
+        ├── features/                # ScrubTab, CodecTab, FilesTab, SettingsPanel
+        ├── models/                  # FileAsset, Base64CodecModel, MetadataChecklistModel
+        ├── services/                # JPEG/PNG scrubber, Base64 engine, Web & Native adapters
+        ├── theme/                   # Warm Paper theme tokens
+        └── types/                   # Shared navigation & domain types
 ```
 
-## Step 2: Build and run your app
+---
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+## Local Development
 
-### Android
+**Requirements:** Node.js `>= 22.11.0`
 
-```sh
-# Using npm
-npm run android
+```bash
+# Install dependencies
+npm install --legacy-peer-deps
 
-# OR using Yarn
-yarn android
+# Run web preview
+npm run web
+
+# Run all quality gates (TypeScript, Oxlint, Prettier, Jest)
+npm run check
 ```
 
-### iOS
+### Available Scripts
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
+| Script              | Description                                                  |
+| :------------------ | :----------------------------------------------------------- |
+| `npm run check`     | Runs `typecheck`, `lint`, `format:check`, and `test`         |
+| `npm run typecheck` | Runs `tsc --noEmit`                                          |
+| `npm run lint`      | Runs `oxlint` across `src`, `__tests__`, and `App.tsx`       |
+| `npm run format`    | Formats source, test, JSON, and Markdown files with Prettier |
+| `npm test`          | Runs all Jest unit test suites                               |
+| `npm run web`       | Starts the web preview                                       |
 
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
+---
 
-```sh
-bundle install
-```
+## Support
 
-Then, and every time you update your native dependencies, run:
+**b64** is independent, open-source software with no ads, trackers, or paywalls. If it saves you time or helps protect your privacy, consider supporting development on [GitHub Sponsors](https://github.com/sponsors/jaganganesh).
 
-```sh
-bundle exec pod install
-```
+- **Source:** [github.com/mobilenaut/b64](https://github.com/mobilenaut/b64)
+- **Mobilenaut on Bluesky:** [@mobilenaut.bsky.social](https://bsky.app/profile/mobilenaut.bsky.social)
+- **Developer:** [Jagan Ganesh](https://github.com/jaganganesh) ([@jaganganesh.bsky.social](https://bsky.app/profile/jaganganesh.bsky.social))
 
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
+## License
 
-```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
-```
-
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
-
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
-
-## Step 3: Modify your app
-
-Now that you have successfully run the app, let's make changes!
-
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
-
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
-
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
-
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+See [LICENSE](./LICENSE) for details.

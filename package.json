@@ -2,6 +2,7 @@
   "name": "b64",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",
