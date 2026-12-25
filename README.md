@@ -6,6 +6,23 @@ Built by [**Jagan Ganesh**](https://github.com/jaganganesh) under [**Mobilenaut*
 
 ---
 
+## Download
+
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mobilenaut.b64%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fmobilenaut%2Fb64%22%2C%22author%22%3A%22mobilenaut%22%2C%22name%22%3A%22b64%22%7D">
+  <img src="assets/badge_obtainium.png" alt="Get it on Obtainium" height="56">
+</a>
+
+- **Obtainium (Recommended for auto-updates):** Tap the badge above, or open Obtainium → **Add App** → paste `https://github.com/mobilenaut/b64` → tap **Add**.
+- **Direct APK:** Download the latest signed `.apk` from [GitHub Releases](https://github.com/mobilenaut/b64/releases).
+- **F-Droid:** Inclusion request submitted ([`fdroiddata!64182`](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/64182)).
+
+### Verification
+
+- **Package ID:** `io.github.mobilenaut.b64`
+- **Signing Certificate (SHA-256):** `49b3140e7f95dce8638395fb4caa2f631d4abb5c45586263b7d93923cbb42406`
+
+---
+
 ## Features
 
 - **Lossless JPEG Metadata Scrubbing:** Strips `APP1` EXIF/GPS (including embedded EXIF thumbnails), `APP1` XMP edit history, `APP13` IPTC, `COM` comments, and optional `APP2–APP15` vendor segments at the byte level without re-encoding pixels.
