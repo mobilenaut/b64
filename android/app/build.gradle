@@ -45,7 +45,7 @@ android {
         release {
             // Release builds stay unsigned by default for F-Droid reproducible/signing builds
             minifyEnabled enableProguardInReleaseBuilds
-            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
