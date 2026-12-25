@@ -1,0 +1,5 @@
+Initial v1.0.0 release:
+- JPEG & PNG byte-level metadata scrubbing with per-segment toggles
+- Batch file picking, export via SAF, and native Android Share Sheet
+- UTF-8 text and binary Base64 encoder/decoder
+- Session-only RAM storage and zero-tracker offline architecture

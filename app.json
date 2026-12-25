@@ -1,0 +1,5 @@
+{
+  "name": "b64",
+  "displayName": "b64",
+  "plugins": ["expo-sharing"]
+}
